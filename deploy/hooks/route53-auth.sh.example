@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# Example DNS-01 auth hook for AWS Route 53.
+#
+# CLM invokes this script with the challenge details in environment variables:
+#   CLM_DNS_RECORD_NAME   e.g. _acme-challenge.apps.example.com
+#   CLM_DNS_RECORD_VALUE  the TXT value to publish
+#   CLM_DNS_IDENTIFIER    the domain being validated
+#
+# Requirements: awscli configured with permission to change the hosted zone.
+# Copy to /etc/clm/hooks/route53-auth.sh, make it executable, and reference it
+# from the certificate's solver.hook in the config.
+set -euo pipefail
+
+ZONE_ID="${ROUTE53_ZONE_ID:?set ROUTE53_ZONE_ID in the service environment}"
+RECORD_NAME="${CLM_DNS_RECORD_NAME}."
+RECORD_VALUE="\"${CLM_DNS_RECORD_VALUE}\""
+
+aws route53 change-resource-record-sets \
+  --hosted-zone-id "${ZONE_ID}" \
+  --change-batch "{
+    \"Changes\": [{
+      \"Action\": \"UPSERT\",
+      \"ResourceRecordSet\": {
+        \"Name\": \"${RECORD_NAME}\",
+        \"Type\": \"TXT\",
+        \"TTL\": 30,
+        \"ResourceRecords\": [{\"Value\": ${RECORD_VALUE}}]
+      }
+    }]
+  }" >/dev/null
+
+echo "Published TXT ${RECORD_NAME}"
+# CLM waits solver.propagation_seconds before asking the CA to validate.

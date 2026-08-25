@@ -1,0 +1,21 @@
+[Unit]
+Description=Certificate Lifecycle Management - check/issue/renew certificates
+Documentation=https://github.com/rahul5844/clm-automation-
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+# Load secrets (PKCS#12 / SMTP passwords) referenced by *_env in the config.
+# Create this file 0600 root:root with lines like CLM_SMTP_PASSWORD=...
+EnvironmentFile=-/etc/clm/clm.env
+ExecStart=/usr/bin/clm --config /etc/clm/clm-config.yaml run
+
+# --- Hardening: this service touches private keys, so lock it down. ---------
+User=root
+NoNewPrivileges=true
+ProtectSystem=full
+ProtectHome=true
+PrivateTmp=true
+# Allow writing only to the paths the job actually needs.
+ReadWritePaths=/etc/clm /var/lib/clm /var/log/clm /etc/ssl /var/www

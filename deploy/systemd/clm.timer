@@ -1,0 +1,14 @@
+[Unit]
+Description=Run CLM certificate check twice daily
+Documentation=https://github.com/rahul5844/clm-automation-
+
+[Timer]
+# Twice a day is the ACME-recommended cadence: renewals fire well before
+# expiry, and a transient CA/network failure is retried on the next tick.
+OnCalendar=*-*-* 03,15:00:00
+# Spread load across a fleet so thousands of hosts don't hit the CA at once.
+RandomizedDelaySec=3600
+Persistent=true
+
+[Install]
+WantedBy=timers.target

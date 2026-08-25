@@ -1,0 +1,115 @@
+# =============================================================================
+# CLM Automation - example configuration
+# =============================================================================
+# Copy to /etc/clm/clm-config.yaml and adapt. This single file drives issuance,
+# renewal, and installation, so it is the natural thing to template with your
+# config-management tool (Ansible/Puppet/Chef/Intune) for an org-wide rollout.
+#
+# Secrets (PKCS#12 passwords, SMTP passwords) are referenced by ENV VAR NAME,
+# never inlined here, so the file itself is safe to store in configuration
+# management. Provide the values via the service environment (see the systemd
+# unit's EnvironmentFile).
+# =============================================================================
+
+# --- ACME account -----------------------------------------------------------
+account:
+  # Public CA examples:
+  #   Let's Encrypt prod : https://acme-v02.api.letsencrypt.org/directory
+  #   Let's Encrypt staging (USE THIS FIRST): https://acme-staging-v02.api.letsencrypt.org/directory
+  # Internal enterprise ACME CA examples:
+  #   step-ca            : https://ca.internal.example.com/acme/acme/directory
+  #   EJBCA              : https://ejbca.example.com/ejbca/acme/directory
+  directory_url: https://acme-staging-v02.api.letsencrypt.org/directory
+  email: pki-ops@example.com          # CA account contact / expiry notices
+  key_path: /etc/clm/account.key      # created automatically on first run
+  key_type: ec                        # ec (P-256) or rsa
+  accept_tos: true
+  verify_tls: true                    # set false ONLY for a lab CA with a self-signed endpoint
+
+# --- Policy defaults (inherited by every certificate unless overridden) ------
+defaults:
+  key_type: ec
+  ec_curve: P-256
+  rsa_bits: 2048
+  renew_before_days: 30               # renew when this many days (or fewer) remain
+  poll_interval: 3
+  poll_timeout: 180
+  reuse_key: false                    # true keeps the same private key across renewals
+
+# --- Operational ------------------------------------------------------------
+state_dir: /var/lib/clm               # per-cert state + account key live here
+log_file: /var/log/clm/clm.log
+log_level: INFO
+
+# --- Notifications (optional) -----------------------------------------------
+notifications:
+  notify_on_success: false            # notify only on change; true is chatty
+  notify_on_error: true
+  email:
+    enabled: false
+    smtp_host: smtp.example.com
+    smtp_port: 587
+    starttls: true
+    smtp_user: clm-bot@example.com
+    smtp_password_env: CLM_SMTP_PASSWORD
+    from: clm-bot@example.com
+    to:
+      - pki-ops@example.com
+  webhook:
+    enabled: false
+    url: https://hooks.example.com/services/XXXX   # Slack/Teams/PagerDuty/internal
+
+# --- Managed certificates ----------------------------------------------------
+certificates:
+
+  # 1) A public web server validated over HTTP-01 (port 80 must be reachable).
+  - name: www
+    domains:
+      - example.com
+      - www.example.com
+    solver:
+      type: http-01
+      webroot: /var/www/html          # served at http://<domain>/.well-known/acme-challenge/
+    install:
+      fullchain_path: /etc/ssl/certs/example.com.fullchain.pem
+      key_path: /etc/ssl/private/example.com.key
+      owner: root
+      group: root
+    deploy_hooks:
+      - systemctl reload nginx
+
+  # 2) A wildcard, which REQUIRES DNS-01. The hook wraps your DNS provider API.
+  - name: wildcard-internal
+    domains:
+      - "*.apps.example.com"
+      - apps.example.com
+    renew_before_days: 45
+    solver:
+      type: dns-01
+      hook: /etc/clm/hooks/route53-auth.sh       # publishes the _acme-challenge TXT
+      cleanup_hook: /etc/clm/hooks/route53-cleanup.sh
+      propagation_seconds: 30
+    install:
+      fullchain_path: /etc/ssl/certs/apps.fullchain.pem
+      chain_path: /etc/ssl/certs/apps.chain.pem
+      cert_path: /etc/ssl/certs/apps.leaf.pem
+      key_path: /etc/ssl/private/apps.key
+      combined_path: /etc/haproxy/certs/apps.pem  # key+fullchain for HAProxy
+      owner: root
+      group: root
+    deploy_hooks:
+      - systemctl reload haproxy
+
+  # 3) A Windows/IIS or Java host that consumes a PKCS#12 bundle.
+  - name: intranet-app
+    domains:
+      - intranet.example.com
+    solver:
+      type: dns-01
+      hook: C:\clm\hooks\azdns-auth.ps1
+    install:
+      pkcs12_path: C:\clm\certs\intranet.pfx
+      pkcs12_password_env: CLM_INTRANET_PFX_PASSWORD
+      pkcs12_friendly_name: intranet.example.com
+    deploy_hooks:
+      - powershell -File C:\clm\hooks\bind-iis.ps1 -Pfx C:\clm\certs\intranet.pfx

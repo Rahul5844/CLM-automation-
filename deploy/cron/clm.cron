@@ -1,0 +1,9 @@
+# CLM automation - cron alternative to the systemd timer.
+# Install to /etc/cron.d/clm  (owned by root, mode 0644).
+#
+# Runs twice daily. The random sleep (0-3600s) spreads CA load across a fleet
+# and avoids a thundering herd against the ACME endpoint.
+SHELL=/bin/sh
+PATH=/usr/local/bin:/usr/bin:/bin
+
+0 3,15 * * * root sleep $((RANDOM \% 3600)); /usr/bin/clm --config /etc/clm/clm-config.yaml run >> /var/log/clm/cron.log 2>&1
